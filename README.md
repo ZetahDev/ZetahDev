@@ -93,19 +93,21 @@
 <div align="center">
   
   ## 📈 GitHub Statistics
+
+  <sub>Updated every six hours from public GitHub data. Commit streaks measure public commits on default branches over the last 365 days, not all GitHub contributions.</sub>
   
 </div>
 
 <div align="center">
-  <img height="200" src="https://github-readme-stats.vercel.app/api?username=zetahdev&show_icons=true&theme=dark&bg_color=1a1a1a&title_color=D4AF37&icon_color=D4AF37&text_color=e0e0e0&border_color=D4AF37&border_radius=10" alt="GitHub Stats" />
+  <img height="200" src="./assets/profile/stats.svg" alt="GitHub Stats" />
 </div>
 
 <div align="center">
-  <img height="200" src="https://github-readme-stats.vercel.app/api/top-langs?username=zetahdev&layout=compact&theme=dark&bg_color=1a1a1a&title_color=D4AF37&text_color=e0e0e0&border_color=D4AF37&border_radius=10" alt="Top Languages" />
+  <img height="200" src="./assets/profile/top-langs.svg" alt="Top Languages" />
 </div>
 
 <div align="center">
-  <img height="200" src="https://github-readme-streak-stats.herokuapp.com/?user=zetahdev&theme=dark&background=1a1a1a&stroke=D4AF37&ring=D4AF37&fire=D4AF37&currStreakNum=D4AF37&sideNums=e0e0e0&border=D4AF37&dates=e0e0e0" alt="GitHub Streak" />
+  <img height="200" src="./assets/profile/streak.svg" alt="Public commit streak" />
 </div>
 
 ---
@@ -120,7 +122,7 @@
   📚 **Learning & Growing** with the developer community  
   💡 **Building** solutions with trending technologies  
   
-  <img src="https://github-readme-activity-graph.vercel.app/graph?username=zetahdev&theme=github-compact&bg_color=1a1a1a&color=D4AF37&line=D4AF37&point=D4AF37&area_color=1a1a1a&border_color=D4AF37" alt="Contribution Graph" />
+  <img src="./assets/profile/activity.svg" alt="Animated public commit activity" />
   
 </div>
 
@@ -129,7 +131,7 @@
 <!-- Footer Elegante -->
 <div align="center">
   
-  <img src="https://raw.githubusercontent.com/Platane/snk/output/github-contribution-grid-snake.svg" alt="Snake animation" />
+  [View my official GitHub contribution calendar](https://github.com/ZetahDev?tab=overview#contributions-calendar)
   
   ---
   
