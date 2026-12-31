@@ -94,7 +94,7 @@
   
   ## 📈 GitHub Statistics
 
-  <sub>Updated every six hours from public GitHub data. Commit streaks measure commits on default branches of my public, non-fork repositories over the last 365 days, not all GitHub contributions.</sub>
+  <sub>Updated every six hours from GitHub’s contribution calendar, including anonymous private contributions. Streaks count contribution days over the last 365 days.</sub>
   
 </div>
 
@@ -107,7 +107,7 @@
 </div>
 
 <div align="center">
-  <img height="200" src="./assets/profile/streak.svg" alt="Public commit streak" />
+  <img height="200" src="./assets/profile/streak.svg" alt="GitHub contribution streak" />
 </div>
 
 ---
@@ -122,7 +122,7 @@
   📚 **Learning & Growing** with the developer community  
   💡 **Building** solutions with trending technologies  
   
-  <img src="./assets/profile/activity.svg" alt="Animated public commit activity" />
+  <a href="https://github.com/ZetahDev?tab=overview#js-contribution-activity-description"><img src="./assets/profile/activity.svg" alt="GitHub contribution activity — open interactive calendar" /></a>
   
 </div>
 
@@ -131,7 +131,9 @@
 <!-- Footer Elegante -->
 <div align="center">
   
-  [View my official GitHub contribution calendar](https://github.com/ZetahDev?tab=overview#contributions-calendar)
+  <a href="https://github.com/ZetahDev?tab=overview#js-contribution-activity-description"><img src="./assets/profile/snake.svg" alt="Animated snake of my GitHub contributions" width="100%" /></a>
+
+  [Explore my interactive GitHub contribution calendar](https://github.com/ZetahDev?tab=overview#js-contribution-activity-description)
   
   ---
   

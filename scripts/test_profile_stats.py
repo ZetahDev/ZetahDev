@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
@@ -20,32 +21,26 @@ class ProfileStatsTest(unittest.TestCase):
         self.assertEqual(len(cards), 4)
         for card in cards.values():
             ET.fromstring(card)
-        self.assertIn("Public Commit Streak", cards["streak.svg"])
-        self.assertIn("4 public commits", cards["activity.svg"])
+        self.assertIn("Contribution Streak", cards["streak.svg"])
+        self.assertIn("4 contributions", cards["activity.svg"])
 
-    def test_reject_private_repository(self):
+    def test_calendar_counts_include_anonymous_contributions(self):
         today = dt.date(2026, 12, 31)
-        with self.assertRaises(RuntimeError):
-            stats.public_commits("ZetahDev", [{"private": True, "fork": False}], today, today)
+        payload = {"data": {"user": {"contributionsCollection": {"contributionCalendar": {
+            "totalContributions": 7,
+            "weeks": [{"contributionDays": [{"date": "2026-12-31", "contributionCount": 7}]}]
+        }}}}}
+        with patch.object(stats.subprocess, "check_output", return_value=json.dumps(payload)):
+            self.assertEqual(stats.contribution_calendar("ZetahDev", today, today), {today: 7})
 
-    def test_count_unique_owner_commits(self):
+    def test_reject_incomplete_calendar(self):
         today = dt.date(2026, 12, 31)
-        repo = {"private": False, "fork": False, "size": 1,
-                "full_name": "ZetahDev/example", "default_branch": "main"}
-        item = {"sha": "abc", "author": {"login": "ZetahDev"},
-                "commit": {"author": {"date": "2026-12-31T12:00:00Z"}}}
-        other = {**item, "sha": "def", "author": {"login": "other"}}
-        after_midnight = {**item, "sha": "ghi", "commit": {"author": {"date": "2027-01-01T02:00:00Z"}}}
-        with patch.object(stats, "api", return_value=[item, item, other, after_midnight]):
-            self.assertEqual(stats.public_commits("ZetahDev", [repo], today, today), {"abc": today, "ghi": today})
-
-    def test_failure_preserves_existing_cards(self):
-        today = dt.date(2026, 12, 31)
-        repo = {"private": False, "fork": False, "size": 1,
-                "full_name": "ZetahDev/example", "default_branch": "main"}
-        with patch.object(stats, "api", side_effect=RuntimeError("unavailable")):
+        payload = {"data": {"user": {"contributionsCollection": {"contributionCalendar": {
+            "totalContributions": 7, "weeks": []
+        }}}}}
+        with patch.object(stats.subprocess, "check_output", return_value=json.dumps(payload)):
             with self.assertRaises(RuntimeError):
-                stats.public_commits("ZetahDev", [repo], today, today)
+                stats.contribution_calendar("ZetahDev", today, today)
 
 
 if __name__ == "__main__":
