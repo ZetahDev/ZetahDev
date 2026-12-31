@@ -25,26 +25,31 @@ def api(path, **params):
     return json.loads(subprocess.check_output(command, text=True))
 
 
-def search(query, endpoint="search/commits", page=1, per_page=100):
+def search(query, endpoint="search/commits", page=1, per_page=100, allow_incomplete=False):
     result = api(endpoint, q=query, page=page, per_page=per_page)
-    if result["incomplete_results"]:
+    if result["incomplete_results"] and not allow_incomplete:
         raise RuntimeError("GitHub returned an incomplete search; retaining previous cards")
     return result
 
 
 def public_commits(user, start, end):
     query = f"author:{user} is:public author-date:{start}..{end}"
-    first = search(query)
+    first = search(query, allow_incomplete=True)
     total = first["total_count"]
-    if total > 1000:
+    if first.get("incomplete_results") or total > 1000:
         if start == end:
-            raise RuntimeError("Daily commit search exceeds GitHub's 1,000-result limit")
+            raise RuntimeError("Daily search incomplete or exceeds GitHub's 1,000-result limit")
         mid = start + (end - start) // 2
         return public_commits(user, start, mid) | public_commits(user, mid + dt.timedelta(days=1), end)
     items = list(first["items"])
     for page in range(2, (total + 99) // 100 + 1):
         time.sleep(0.3)
-        result = search(query, page=page)
+        result = search(query, page=page, allow_incomplete=True)
+        if result.get("incomplete_results"):
+            if start == end:
+                raise RuntimeError("Incomplete daily search page; retaining previous cards")
+            mid = start + (end - start) // 2
+            return public_commits(user, start, mid) | public_commits(user, mid + dt.timedelta(days=1), end)
         if result["total_count"] != total:
             raise RuntimeError("Search changed during pagination; retry next refresh")
         items.extend(result["items"])

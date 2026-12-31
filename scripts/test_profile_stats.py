@@ -29,6 +29,18 @@ class ProfileStatsTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 stats.public_commits("ZetahDev", today, today)
 
+    def test_split_incomplete_search(self):
+        today = dt.date(2026, 12, 31)
+        first = today - dt.timedelta(days=1)
+        responses = [
+            {"total_count": 0, "incomplete_results": True, "items": []},
+            {"total_count": 0, "incomplete_results": False, "items": []},
+            {"total_count": 0, "incomplete_results": False, "items": []},
+        ]
+        with patch.object(stats, "search", side_effect=responses) as search:
+            self.assertEqual(stats.public_commits("ZetahDev", first, today), {})
+            self.assertEqual(search.call_count, 3)
+
     def test_reject_incomplete_results(self):
         with patch.object(stats, "api", return_value={"incomplete_results": True}):
             with self.assertRaises(RuntimeError):
