@@ -1,7 +1,5 @@
-"""Generate public-only profile SVGs from GitHub's REST API.
-
-The contribution calendar can be stale. These commit metrics intentionally use
-GitHub's public repository commit lists, not its contributions calendar.
+"""Generate profile SVGs from GitHub's publicly visible contribution calendar.
+Private activity is included only as GitHub-published anonymous daily totals.
 """
 import collections
 import datetime as dt
@@ -10,11 +8,9 @@ import json
 import pathlib
 import subprocess
 import sys
-from zoneinfo import ZoneInfo
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GOLD, BG, TEXT, MUTED = "#D4AF37", "#1a1a1a", "#e0e0e0", "#aaa"
-ZONE = ZoneInfo("America/Bogota")
 
 
 def api(path, **params):
@@ -24,33 +20,38 @@ def api(path, **params):
     return json.loads(subprocess.check_output(command, text=True))
 
 
-def public_commits(user, repos, start, end):
-    """List commits attributed to the owner on each public source default branch."""
-    commits = {}
-    for repo in repos:
-        if repo["private"] is not False or repo["fork"]:
-            raise RuntimeError("Unexpected non-public or forked repository")
-        if repo["size"] == 0:
-            continue
-        page = 1
-        while True:
-            # Query a small boundary margin and filter on recorded author dates.
-            items = api(
-                f'repos/{repo["full_name"]}/commits',
-                sha=repo["default_branch"], author=user, per_page=100, page=page,
-                since=f'{start - dt.timedelta(days=2)}T00:00:00Z',
-                until=f'{end + dt.timedelta(days=2)}T23:59:59Z',
-            )
-            for item in items:
-                if (item.get("author") or {}).get("login", "").casefold() != user.casefold():
-                    continue
-                day = dt.datetime.fromisoformat(item["commit"]["author"]["date"].replace("Z", "+00:00")).astimezone(ZONE).date()
-                if start <= day <= end:
-                    commits[item["sha"]] = day
-            if len(items) < 100:
-                break
-            page += 1
-    return commits
+def contribution_calendar(user, start, end):
+    query = """query($login:String!, $from:DateTime!, $to:DateTime!) {
+      user(login:$login) {
+        contributionsCollection(from:$from, to:$to) {
+          contributionCalendar {
+            totalContributions
+            weeks { contributionDays { date contributionCount } }
+          }
+        }
+      }
+    }"""
+    response = json.loads(subprocess.check_output([
+        "gh", "api", "graphql", "-f", f"query={query}",
+        "-f", f"login={user}", "-f", f"from={start}T00:00:00Z",
+        "-f", f"to={end}T23:59:59Z",
+    ], text=True))
+    if response.get("errors"):
+        raise RuntimeError("GitHub contribution calendar request failed")
+    calendar = response["data"]["user"]["contributionsCollection"]["contributionCalendar"]
+    days = {}
+    for week in calendar["weeks"]:
+        for cell in week["contributionDays"]:
+            day = dt.date.fromisoformat(cell["date"])
+            count = cell["contributionCount"]
+            if start <= day <= end:
+                if day in days or not isinstance(count, int) or count < 0:
+                    raise RuntimeError("Invalid contribution calendar")
+                days[day] = count
+    expected = (end - start).days + 1
+    if len(days) != expected or sum(days.values()) != calendar["totalContributions"]:
+        raise RuntimeError("Incomplete contribution calendar; retaining last verified cards")
+    return days
 
 
 def public_repositories(user):
@@ -98,21 +99,21 @@ def label(x, y, value, size=14, color=TEXT, weight=400, anchor="start"):
 def render(days, repos, followers, today):
     total = sum(days.values())
     current, longest = streaks(days, today)
-    values = [("Public commits (365 days)", total), ("Public source repositories", len(repos)),
+    values = [("Contributions (365 days)", total), ("Public source repositories", len(repos)),
               ("Stars on public source repos", sum(r["stargazers_count"] for r in repos)),
-              ("Active commit days", sum(1 for count in days.values() if count)), ("GitHub followers", followers)]
+              ("Active contribution days", sum(1 for count in days.values() if count)), ("GitHub followers", followers)]
     stats = label(24, 32, "GitHub Statistics", 21, GOLD, 700)
     for i, (name, value) in enumerate(values):
         y = 61 + i * 25
         stats += label(24, y, name) + label(471, y, f"{value:,}", 15, GOLD, 700, "end")
-    stats += label(24, 195, f"Public data · refreshed {today.isoformat()} · Colombia", 11, MUTED)
-    streak = label(247, 30, "Public Commit Streak · 365 days", 19, GOLD, 700, "middle")
-    for x, title, value in [(87, "Total commits", total), (247, "Current streak", current),
+    stats += label(24, 195, f"GitHub calendar · refreshed {today.isoformat()} (UTC)", 11, MUTED)
+    streak = label(247, 30, "Contribution Streak · 365 days", 19, GOLD, 700, "middle")
+    for x, title, value in [(87, "Total contributions", total), (247, "Current streak", current),
                              (408, "Longest streak", longest)]:
         streak += label(x, 100, f"{value:,}", 36, GOLD, 700, "middle")
         streak += label(x, 125, title, 13, TEXT, 500, "middle")
-        streak += label(x, 145, "commits" if x == 87 else "days", 12, MUTED, 400, "middle")
-    streak += label(247, 179, "Own public non-fork repos · default branches", 11, MUTED, 400, "middle")
+        streak += label(x, 145, "contributions" if x == 87 else "days", 12, MUTED, 400, "middle")
+    streak += label(247, 179, "GitHub calendar · public + anonymous private activity", 11, MUTED, 400, "middle")
     # The primary language of public non-fork repositories, not byte percentages.
     counts = collections.Counter(r["language"] for r in repos if r.get("language"))
     language = label(24, 32, "Top Repository Languages", 21, GOLD, 700)
@@ -132,41 +133,40 @@ def render(days, repos, followers, today):
     else:
         language += label(24, 83, "No public repository language data", 13, MUTED)
     language += label(24, 178, "By primary language of public, non-fork repositories", 11, MUTED)
-    # Animated calendar of verified public commit dates. Sundays start each column.
-    first = today - dt.timedelta(days=364)
-    week = first - dt.timedelta(days=(first.weekday()+1) % 7)
-    graph = label(22, 31, "Public Commit Activity", 21, GOLD, 700)
-    graph += label(810, 31, f"{total:,} commits · last 365 days", 13, TEXT, 500, "end")
-    colors = ["#343434", "#685521", "#998031", "#D4AF37", "#F3D675"]
-    for i in range(365):
-        day = first + dt.timedelta(days=i)
-        pos = (day - week).days
-        count = days.get(day, 0)
-        level = 0 if count == 0 else 1 if count <= 2 else 2 if count <= 5 else 3 if count <= 10 else 4
-        cls = ' class="pulse"' if level else ""
-        delay = (pos // 7) / 20
-        graph += (f'<rect x="{22+(pos//7)*15}" y="{48+(pos%7)*15}" width="12" height="12" rx="2" '
-                  f'fill="{colors[level]}"{cls} style="animation-delay:{delay:.2f}s">'
-                  f'<title>{day.isoformat()}: {count} public commits</title></rect>')
-    graph += label(22, 177, f"{first.isoformat()} — {today.isoformat()} · own public repositories", 11, MUTED)
-    graph += label(716, 177, "Less", 11, MUTED, 400, "end")
-    for i, color in enumerate(colors):
-        graph += f'<rect x="{725+i*13}" y="166" width="10" height="10" rx="2" fill="{color}"/>'
-    graph += label(810, 177, "More", 11, MUTED, 400, "end")
+    # A line chart mirrors the original activity-graph style; the README
+    # links the image to GitHub's native interactive calendar.
+    graph = label(24, 33, "GitHub Contribution Activity", 21, GOLD, 700)
+    graph += label(808, 33, f"{total:,} contributions · last 365 days", 13, TEXT, 500, "end")
+    first = today - dt.timedelta(days=29)
+    series = [(first + dt.timedelta(days=i), days.get(first + dt.timedelta(days=i), 0)) for i in range(30)]
+    maximum = max(1, max(count for _, count in series))
+    top = max(10, ((maximum + 9) // 10) * 10)
+    for i in range(5):
+        y = 57 + i * 42
+        graph += f'<line x1="55" x2="808" y1="{y}" y2="{y}" stroke="#3b3b3b" stroke-dasharray="4 4"/>'
+        graph += label(47, y + 4, round(top * (4-i)/4), 11, MUTED, 400, "end")
+    points = [(55 + i * 753/29, 225 - count/top * 168) for i, (_, count) in enumerate(series)]
+    path = " ".join(f"{x:.2f},{y:.2f}" for x, y in points)
+    graph += f'<polygon points="55,225 {path} 808,225" fill="{GOLD}" opacity=".12"/>'
+    graph += f'<polyline points="{path}" fill="none" stroke="{GOLD}" stroke-width="2.5" stroke-linejoin="round"/>'
+    for i, ((day, count), (x, y)) in enumerate(zip(series, points)):
+        graph += f'<circle cx="{x:.2f}" cy="{y:.2f}" r="3" fill="{GOLD}"><title>{day.isoformat()}: {count} contributions</title></circle>'
+        if i in (0, 7, 14, 21, 29):
+            graph += label(x, 246, day.strftime("%b %d"), 11, MUTED, 400, "middle")
+    graph += label(24, 272, "Last 30 days · select this chart to explore the interactive GitHub calendar", 11, MUTED)
     return {
-        "stats.svg": svg(495, 210, "GitHub public statistics", stats),
+        "stats.svg": svg(495, 210, "GitHub statistics", stats),
         "top-langs.svg": svg(495, 195, "Top public repository languages", language),
-        "streak.svg": svg(495, 195, "Public commit streak", streak),
-        "activity.svg": svg(832, 193, "Animated public commit activity", graph),
+        "streak.svg": svg(495, 195, "GitHub contribution streak", streak),
+        "activity.svg": svg(832, 287, "GitHub contribution activity", graph),
     }
 
 
 def main(user):
-    today = dt.datetime.now(ZONE).date()
+    today = dt.datetime.now(dt.timezone.utc).date()
     start = today - dt.timedelta(days=364)
     repos = public_repositories(user)
-    commits = public_commits(user, repos, start, today)
-    days = collections.Counter(commits.values())
+    days = contribution_calendar(user, start, today)
     followers = api(f"users/{user}")["followers"]
     # All requests must succeed before replacing the last valid cards.
     cards = render(days, repos, followers, today)
@@ -176,7 +176,7 @@ def main(user):
         temp = output / (name + ".tmp")
         temp.write_text(data, encoding="utf-8")
         temp.replace(output / name)
-    print(f"{len(commits)} public commits; {streaks(days, today)[0]} current days; {len(repos)} public non-fork repos")
+    print(f"{sum(days.values())} contributions; {streaks(days, today)[0]} current days; {len(repos)} public non-fork repos")
 
 
 if __name__ == "__main__":

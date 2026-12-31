@@ -28,6 +28,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/profile_stats.py "${{ github.repository_owner }}"
+      - name: Generate my contribution snake
+        uses: Platane/snk/svg-only@d8f6715049803e982ee5ff501b6b9b7d5deeb09b # v3
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          github_token: ${{ github.token }}
+          outputs: |
+            assets/profile/snake.svg?palette=github-dark&color_snake=%23D4AF37&color_dots=%232a2a2a,%23685521,%23998031,%23D4AF37,%23F3D675
 
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -42,6 +49,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/profile_stats.py "${{ github.repository_owner }}"
+      - name: Generate my contribution snake
+        uses: Platane/snk/svg-only@d8f6715049803e982ee5ff501b6b9b7d5deeb09b # v3
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          github_token: ${{ github.token }}
+          outputs: |
+            assets/profile/snake.svg?palette=github-dark&color_snake=%23D4AF37&color_dots=%232a2a2a,%23685521,%23998031,%23D4AF37,%23F3D675
       - name: Publish updated SVGs
         run: |
           git config user.name 'github-actions[bot]'
