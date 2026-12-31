@@ -1,7 +1,7 @@
 """Generate public-only profile SVGs from GitHub's REST API.
 
 The contribution calendar can be stale. These commit metrics intentionally use
-GitHub's default-branch public commit search, not its contributions calendar.
+GitHub's public repository commit lists, not its contributions calendar.
 """
 import collections
 import datetime as dt
@@ -10,7 +10,6 @@ import json
 import pathlib
 import subprocess
 import sys
-import time
 from zoneinfo import ZoneInfo
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -25,46 +24,32 @@ def api(path, **params):
     return json.loads(subprocess.check_output(command, text=True))
 
 
-def search(query, endpoint="search/commits", page=1, per_page=100, allow_incomplete=False):
-    result = api(endpoint, q=query, page=page, per_page=per_page)
-    if result["incomplete_results"] and not allow_incomplete:
-        raise RuntimeError("GitHub returned an incomplete search; retaining previous cards")
-    return result
-
-
-def public_commits(user, start, end):
-    query = f"author:{user} is:public author-date:{start}..{end}"
-    first = search(query, allow_incomplete=True)
-    total = first["total_count"]
-    if first.get("incomplete_results") or total > 1000:
-        if start == end:
-            raise RuntimeError("Daily search incomplete or exceeds GitHub's 1,000-result limit")
-        mid = start + (end - start) // 2
-        return public_commits(user, start, mid) | public_commits(user, mid + dt.timedelta(days=1), end)
-    items = list(first["items"])
-    for page in range(2, (total + 99) // 100 + 1):
-        time.sleep(0.3)
-        result = search(query, page=page, allow_incomplete=True)
-        if result.get("incomplete_results"):
-            if start == end:
-                raise RuntimeError("Incomplete daily search page; retaining previous cards")
-            mid = start + (end - start) // 2
-            return public_commits(user, start, mid) | public_commits(user, mid + dt.timedelta(days=1), end)
-        if result["total_count"] != total:
-            raise RuntimeError("Search changed during pagination; retry next refresh")
-        items.extend(result["items"])
-    if len(items) != total:
-        raise RuntimeError("Search pagination did not return every result")
+def public_commits(user, repos, start, end):
+    """List commits attributed to the owner on each public source default branch."""
     commits = {}
-    for item in items:
-        # Never publish private repository details, even when using a user token.
-        if item["repository"]["private"] is not False:
-            raise RuntimeError("Unexpected non-public search result")
-        if (item.get("author") or {}).get("login", "").casefold() != user.casefold():
+    for repo in repos:
+        if repo["private"] is not False or repo["fork"]:
+            raise RuntimeError("Unexpected non-public or forked repository")
+        if repo["size"] == 0:
             continue
-        day = dt.date.fromisoformat(item["commit"]["author"]["date"][:10])
-        if start <= day <= end:
-            commits[item["sha"]] = day
+        page = 1
+        while True:
+            # Query a small boundary margin and filter on recorded author dates.
+            items = api(
+                f'repos/{repo["full_name"]}/commits',
+                sha=repo["default_branch"], author=user, per_page=100, page=page,
+                since=f'{start - dt.timedelta(days=2)}T00:00:00Z',
+                until=f'{end + dt.timedelta(days=2)}T23:59:59Z',
+            )
+            for item in items:
+                if (item.get("author") or {}).get("login", "").casefold() != user.casefold():
+                    continue
+                day = dt.datetime.fromisoformat(item["commit"]["author"]["date"].replace("Z", "+00:00")).astimezone(ZONE).date()
+                if start <= day <= end:
+                    commits[item["sha"]] = day
+            if len(items) < 100:
+                break
+            page += 1
     return commits
 
 
@@ -110,12 +95,12 @@ def label(x, y, value, size=14, color=TEXT, weight=400, anchor="start"):
             f'fill="{color}" text-anchor="{anchor}">{html.escape(str(value))}</text>')
 
 
-def render(days, repos, prs, issues, today):
+def render(days, repos, followers, today):
     total = sum(days.values())
     current, longest = streaks(days, today)
     values = [("Public commits (365 days)", total), ("Public source repositories", len(repos)),
               ("Stars on public source repos", sum(r["stargazers_count"] for r in repos)),
-              ("Public pull requests", prs), ("Public issues", issues)]
+              ("Active commit days", sum(1 for count in days.values() if count)), ("GitHub followers", followers)]
     stats = label(24, 32, "GitHub Statistics", 21, GOLD, 700)
     for i, (name, value) in enumerate(values):
         y = 61 + i * 25
@@ -127,7 +112,7 @@ def render(days, repos, prs, issues, today):
         streak += label(x, 100, f"{value:,}", 36, GOLD, 700, "middle")
         streak += label(x, 125, title, 13, TEXT, 500, "middle")
         streak += label(x, 145, "commits" if x == 87 else "days", 12, MUTED, 400, "middle")
-    streak += label(247, 179, "Public commits on default branches · not all contributions", 11, MUTED, 400, "middle")
+    streak += label(247, 179, "Own public non-fork repos · default branches", 11, MUTED, 400, "middle")
     # The primary language of public non-fork repositories, not byte percentages.
     counts = collections.Counter(r["language"] for r in repos if r.get("language"))
     language = label(24, 32, "Top Repository Languages", 21, GOLD, 700)
@@ -163,7 +148,7 @@ def render(days, repos, prs, issues, today):
         graph += (f'<rect x="{22+(pos//7)*15}" y="{48+(pos%7)*15}" width="12" height="12" rx="2" '
                   f'fill="{colors[level]}"{cls} style="animation-delay:{delay:.2f}s">'
                   f'<title>{day.isoformat()}: {count} public commits</title></rect>')
-    graph += label(22, 177, f"{first.isoformat()} — {today.isoformat()} · author dates", 11, MUTED)
+    graph += label(22, 177, f"{first.isoformat()} — {today.isoformat()} · own public repositories", 11, MUTED)
     graph += label(716, 177, "Less", 11, MUTED, 400, "end")
     for i, color in enumerate(colors):
         graph += f'<rect x="{725+i*13}" y="166" width="10" height="10" rx="2" fill="{color}"/>'
@@ -179,13 +164,12 @@ def render(days, repos, prs, issues, today):
 def main(user):
     today = dt.datetime.now(ZONE).date()
     start = today - dt.timedelta(days=364)
-    commits = public_commits(user, start, today)
-    days = collections.Counter(commits.values())
     repos = public_repositories(user)
-    prs = search(f"author:{user} is:public is:pr", "search/issues", per_page=1)["total_count"]
-    issues = search(f"author:{user} is:public is:issue", "search/issues", per_page=1)["total_count"]
+    commits = public_commits(user, repos, start, today)
+    days = collections.Counter(commits.values())
+    followers = api(f"users/{user}")["followers"]
     # All requests must succeed before replacing the last valid cards.
-    cards = render(days, repos, prs, issues, today)
+    cards = render(days, repos, followers, today)
     output = ROOT / "assets/profile"
     output.mkdir(parents=True, exist_ok=True)
     for name, data in cards.items():

@@ -94,7 +94,7 @@
   
   ## 📈 GitHub Statistics
 
-  <sub>Updated every six hours from public GitHub data. Commit streaks measure public commits on default branches over the last 365 days, not all GitHub contributions.</sub>
+  <sub>Updated every six hours from public GitHub data. Commit streaks measure commits on default branches of my public, non-fork repositories over the last 365 days, not all GitHub contributions.</sub>
   
 </div>
 
